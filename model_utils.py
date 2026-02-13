@@ -1,89 +1,47 @@
 from sklearn.base import BaseEstimator, TransformerMixin
 import numpy as np
-import pandas as pd
 
-# --- Custom Transformers ---
+# --- 2. Feature Extraction Classes ---
 class TextSelector(BaseEstimator, TransformerMixin):
-    def fit(self, X, y=None):
-        return self
-    def transform(self, X):
-        return X['text'].astype(str) # Ensure string
+    def fit(self, X, y=None): return self
+    def transform(self, X): return X['text']
 
 class MetadataExtractor(BaseEstimator, TransformerMixin):
-    def fit(self, X, y=None):
-        return self
-        
+    def fit(self, X, y=None): return self
     def transform(self, X):
-        # X is a DataFrame or Numpy array depending on ColumnTransformer
-        # If ColumnTransformer passes DataFrame, it's easier.
         features = []
-        
-        # Check input type
-        if hasattr(X, 'values'):
-            X_arr = X.values
-        else:
-            X_arr = X
+        for i, row in X.iterrows():
+            sender = str(row.get('sender', '')).lower()
+            links = str(row.get('links', '')).lower() # Simplified for now
+            text = str(row.get('text', '')).lower()
             
-        for row in X_arr:
-            # Assuming order: text, sender, links (based on ColumnTransformer input)
-            # Row might be [text, sender, links]
-            try:
-                text = str(row[0]).lower()
-                sender = str(row[1]).lower()
-                links = str(row[2]).lower()
-            except:
-                text, sender, links = "", "", ""
-
-            # Feature 1: Suspicious TLD
+            # --- Domain Analysis ---
             try:
                 sender_domain = sender.split('@')[1]
             except:
                 sender_domain = ""
             
+            # Feature 1: Suspicious TLD
             suspicious_tlds = ['.xyz', '.top', '.ru', '.cn', '.shop', '.info', '.net']
             has_suspicious_tld = 1 if any(sender_domain.endswith(tld) for tld in suspicious_tlds) else 0
             
-            # Feature 2: Digits in Domain
+            # Feature 2: Digits in Domain (e.g. paypa1, amaz0n)
             has_digits_domain = 1 if any(c.isdigit() for c in sender_domain) else 0
             
-            # Feature 3: Mismatched Links
-            domain_match = 1
-            if sender_domain:
-                base_domain = sender_domain.split('.')[-2] if '.' in sender_domain else sender_domain
-                if links and base_domain not in links:
-                    domain_match = 0
+            # Feature 3: Mismatched Links (Heuristic)
+            # Check if links contain the sender base domain
+            # E.g. sender=google.com, link=google.com/login -> Match (Safe)
+            # E.g. sender=google.com, link=evil.com -> Mismatch (Risky)
+            if not sender_domain:
+               domain_match = 0 # No sender domain to match against
+            else:
+               base_domain = sender_domain.split('.')[-2] if '.' in sender_domain else sender_domain
+               domain_match = 1 if base_domain in links else 0
             
-            # Feature 4: Urgency Intensity (Score instead of Binary)
-            urgent_words = [
-                'urgent', 'verify', 'suspend', 'immediately', '24 hours', 'action required',
-                'unauthorized', 'locked', 'restricted', 'confirm', 'secure', 'billing', 'update'
-            ]
-            urgency_score = sum(text.count(w) for w in urgent_words)
+            # Feature 4: Urgency Keywords
+            urgent_words = ['urgent', 'verify', 'suspend', 'immediately', '24 hours']
+            has_urgency = 1 if any(w in text for w in urgent_words) else 0
 
-            # Feature 5: URL Count (Approximation)
-            url_count = text.count("http") + text.count("www.")
-            
-            # Feature 6: Brand Impersonation / Keyword in Sender Local Part
-            # e.g. "paypal-support@random.com"
-            local_part = sender.split('@')[0] if '@' in sender else ""
-            
-            suspicious_keywords = ['support', 'admin', 'security', 'billing', 'service', 'paypal', 'amazon', 'apple']
-            safe_domains = ['paypal.com', 'amazon.com', 'apple.com', 'google.com', 'microsoft.com']
-            
-            impersonation_score = 0
-            if any(k in local_part for k in suspicious_keywords):
-                # If keyword is in local part, but domain is NOT a Safe Domain -> High Risk
-                is_safe_domain = any(d in sender_domain for d in safe_domains)
-                if not is_safe_domain:
-                    impersonation_score = 1
-
-            features.append([
-                has_suspicious_tld, 
-                has_digits_domain, 
-                1 - domain_match, 
-                urgency_score, # Changed from binary to score
-                url_count,
-                impersonation_score
-            ])
+            features.append([has_suspicious_tld, has_digits_domain, 1 - domain_match, has_urgency])
             
         return np.array(features)
