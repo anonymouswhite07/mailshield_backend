@@ -6,3 +6,5 @@ venv/
 .vscode/
 .idea/
 *.log
+*.db
+enhanced_dataset.csv

@@ -41,10 +41,23 @@ def is_safe(domain: str, whitelist: Set[str]) -> str:
     """
     domain = domain.lower().strip()
     
-    # 1. Check Whitelist (Exact Match)
+    # 1. Check Whitelist (Exact Match or Subdomain)
     if domain in whitelist:
         return "SAFE"
     
+    # Check if it's a subdomain of a whitelisted domain
+    parts = domain.split('.')
+    if len(parts) > 2:
+        # Check base domain (e.g. mail.google.com -> google.com)
+        parent = ".".join(parts[-2:])
+        if parent in whitelist:
+            return "SAFE"
+        
+        # Check extended base (e.g. news.bbc.co.uk -> bbc.co.uk)
+        if len(parts) > 3:
+             grandparent = ".".join(parts[-3:])
+             if grandparent in whitelist: return "SAFE"
+
     # 2. Check Suffixes (Strict)
     # The domain MUST end with the suffix.
     # To prevent "fakegov.com" matching ".gov", we assume the input is a valid domain/hostname.

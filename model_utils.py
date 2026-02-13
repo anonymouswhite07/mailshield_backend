@@ -53,10 +53,37 @@ class MetadataExtractor(BaseEstimator, TransformerMixin):
                 if links and base_domain not in links:
                     domain_match = 0
             
-            # Feature 4: Urgency
-            urgent_words = ['urgent', 'verify', 'suspend', 'immediately', '24 hours']
-            has_urgency = 1 if any(w in text for w in urgent_words) else 0
+            # Feature 4: Urgency Intensity (Score instead of Binary)
+            urgent_words = [
+                'urgent', 'verify', 'suspend', 'immediately', '24 hours', 'action required',
+                'unauthorized', 'locked', 'restricted', 'confirm', 'secure', 'billing', 'update'
+            ]
+            urgency_score = sum(text.count(w) for w in urgent_words)
 
-            features.append([has_suspicious_tld, has_digits_domain, 1 - domain_match, has_urgency])
+            # Feature 5: URL Count (Approximation)
+            url_count = text.count("http") + text.count("www.")
+            
+            # Feature 6: Brand Impersonation / Keyword in Sender Local Part
+            # e.g. "paypal-support@random.com"
+            local_part = sender.split('@')[0] if '@' in sender else ""
+            
+            suspicious_keywords = ['support', 'admin', 'security', 'billing', 'service', 'paypal', 'amazon', 'apple']
+            safe_domains = ['paypal.com', 'amazon.com', 'apple.com', 'google.com', 'microsoft.com']
+            
+            impersonation_score = 0
+            if any(k in local_part for k in suspicious_keywords):
+                # If keyword is in local part, but domain is NOT a Safe Domain -> High Risk
+                is_safe_domain = any(d in sender_domain for d in safe_domains)
+                if not is_safe_domain:
+                    impersonation_score = 1
+
+            features.append([
+                has_suspicious_tld, 
+                has_digits_domain, 
+                1 - domain_match, 
+                urgency_score, # Changed from binary to score
+                url_count,
+                impersonation_score
+            ])
             
         return np.array(features)
